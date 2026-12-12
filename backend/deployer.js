@@ -131,7 +131,20 @@ async function deployToVm({ repoUrl, branch, buildCommand, startCommand, destina
   const allowHttp = Boolean(securityRules?.allowHttp);
   const allowHttps = Boolean(securityRules?.allowHttps);
 
-  // Build and deploy script executed on the target Ubuntu VM
+  // Build and deploy script executed on the target Ubuntu VM (set -e aborts on any failure)
+  const nginxConfig = [
+    'server {',
+    '    listen 80 default_server;',
+    '    listen [::]:80 default_server;',
+    '    root /var/www/hybrid-cloud-app;',
+    '    index index.html;',
+    '    server_name _;',
+    '    location / {',
+    '        try_files $uri $uri/ /index.html;',
+    '    }',
+    '}',
+  ].join('\n');
+
   const remoteScript = [
     'set -e',
     'APP_SRC="$HOME/hybrid-app-src"',
@@ -146,7 +159,7 @@ async function deployToVm({ repoUrl, branch, buildCommand, startCommand, destina
     'sudo mkdir -p "$WEB_ROOT"',
     'sudo rm -rf "$WEB_ROOT"/*',
     'sudo cp -r "$BUILD_DIR"/* "$WEB_ROOT"/',
-    'sudo tee /etc/nginx/sites-available/hybrid-cloud-app > /dev/null <<\'EOF\'\nserver {\n    listen 80 default_server;\n    listen [::]:80 default_server;\n    root /var/www/hybrid-cloud-app;\n    index index.html;\n    server_name _;\n    location / {\n        try_files $uri $uri/ /index.html;\n    }\n}\nEOF',
+    `printf '%s\\n' ${shQuote(nginxConfig)} | sudo tee /etc/nginx/sites-available/hybrid-cloud-app > /dev/null`,
     'sudo ln -sf /etc/nginx/sites-available/hybrid-cloud-app /etc/nginx/sites-enabled/hybrid-cloud-app',
     'sudo rm -f /etc/nginx/sites-enabled/default',
     'sudo nginx -t',
@@ -160,11 +173,12 @@ async function deployToVm({ repoUrl, branch, buildCommand, startCommand, destina
       ? 'sudo ufw allow 443/tcp >/dev/null 2>&1 || true'
       : 'sudo ufw delete allow 443/tcp >/dev/null 2>&1 || true',
     'sudo ufw --force enable >/dev/null 2>&1 || true',
-    // Verify Nginx is serving the app locally on the VM
-    'HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:80)',
+    // Verify Nginx is serving the deployed app (and not the default Nginx welcome page)
+    'HTTP_CODE=$(curl -s -o /tmp/verify_app.html -w "%{http_code}" http://127.0.0.1:80)',
     'echo "VERIFY_HTTP_CODE=$HTTP_CODE"',
     'if [ "$HTTP_CODE" != "200" ]; then echo "ERROR: App health check returned HTTP $HTTP_CODE" >&2; exit 1; fi',
-  ].join(' && ');
+    'if grep -q "Welcome to nginx!" /tmp/verify_app.html; then echo "ERROR: Nginx is still serving default welcome page" >&2; exit 1; fi',
+  ].join('\n');
 
   onLog(`Cloning ${repoUrl} (${branch}) and running build command: ${buildCommand}`);
   const { stdout } = await runSshCommand(target, `bash -lc ${shQuote(remoteScript)}`, 300000);
