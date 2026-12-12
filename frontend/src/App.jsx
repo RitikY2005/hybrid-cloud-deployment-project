@@ -71,7 +71,6 @@ export default function App() {
     }
   };
 
-  // Poll active deployment status until deployed or failed
   useEffect(() => {
     if (!activeDeployment || activeDeployment.status !== 'deployment_in_progress') {
       return;
@@ -133,240 +132,188 @@ export default function App() {
 
   return (
     <div className="container">
-      <header className="header">
-        <div>
-          <h1>Hybrid Cloud Deployment Manager</h1>
-          <p>Deploy React applications to Private Cloud (VirtualBox VM) or Public Cloud (Azure VM)</p>
+      <h1>Hybrid Cloud Deployment Manager</h1>
+      <p className="subtitle">
+        Deploy React applications using Azure DevOps CI/CD to Private Cloud (VirtualBox VM) or Public Cloud (Azure VM).
+      </p>
+
+      <form className="box" onSubmit={handleDeploy}>
+        <h2>Deployment Configuration</h2>
+
+        {error && <div className="error-msg">{error}</div>}
+
+        <div className="field">
+          <label htmlFor="repoUrl">GitHub Repository URL (React App)</label>
+          <input
+            id="repoUrl"
+            type="url"
+            required
+            placeholder="https://github.com/username/my-react-app.git"
+            value={repoUrl}
+            onChange={(e) => setRepoUrl(e.target.value)}
+          />
         </div>
-        <div className="cicd-badge">
-          <span>CI/CD: Azure DevOps Pipelines</span>
-          <span>({health?.cicd?.organization || 'rsagamer092'}/{health?.cicd?.project || 'hybrid-cloud-project'})</span>
+
+        <div className="field">
+          <label htmlFor="branch">Branch</label>
+          <input
+            id="branch"
+            type="text"
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+          />
         </div>
-      </header>
 
-      <div className="grid">
-        {/* Left: Deployment Configuration Form */}
-        <form className="card" onSubmit={handleDeploy}>
-          <h2>1. Application &amp; Cloud Configuration</h2>
+        <div className="field">
+          <label htmlFor="buildCommand">Build Command</label>
+          <input
+            id="buildCommand"
+            type="text"
+            required
+            value={buildCommand}
+            onChange={(e) => setBuildCommand(e.target.value)}
+          />
+        </div>
 
-          {error && <div className="error-banner">{error}</div>}
+        <div className="field">
+          <label htmlFor="startCommand">Start Command (Optional)</label>
+          <input
+            id="startCommand"
+            type="text"
+            placeholder="Leave empty for Nginx static React build"
+            value={startCommand}
+            onChange={(e) => setStartCommand(e.target.value)}
+          />
+        </div>
 
-          <div className="field">
-            <label htmlFor="repoUrl">GitHub Repository URL (React App)</label>
-            <input
-              id="repoUrl"
-              type="url"
-              required
-              placeholder="https://github.com/username/my-react-app.git"
-              value={repoUrl}
-              onChange={(e) => setRepoUrl(e.target.value)}
-            />
+        <div className="field">
+          <label>CI/CD Pipeline (Fixed)</label>
+          <div className="radio-group">
+            <label>
+              <input type="radio" name="cicd" value="azure" checked readOnly disabled />
+              Azure DevOps Pipelines ({health?.cicd?.organization || 'rsagamer092'}/{health?.cicd?.project || 'hybrid-cloud-project'}) - Locked
+            </label>
           </div>
+        </div>
 
-          <div className="row-2">
-            <div className="field">
-              <label htmlFor="branch">Branch</label>
+        <div className="field">
+          <label>Deployment Destination</label>
+          <div className="radio-group">
+            <label>
               <input
-                id="branch"
-                type="text"
-                value={branch}
-                onChange={(e) => setBranch(e.target.value)}
+                type="radio"
+                name="destination"
+                value="private"
+                checked={destination === 'private'}
+                onChange={() => setDestination('private')}
               />
-            </div>
-            <div className="field">
-              <label htmlFor="startCommand">Start Command (Optional)</label>
+              Private Cloud - VirtualBox Ubuntu VM ({privateHost})
+            </label>
+            <label>
               <input
-                id="startCommand"
-                type="text"
-                placeholder="Nginx serves build/ or dist/"
-                value={startCommand}
-                onChange={(e) => setStartCommand(e.target.value)}
+                type="radio"
+                name="destination"
+                value="public"
+                checked={destination === 'public'}
+                onChange={() => setDestination('public')}
               />
-            </div>
+              Public Cloud - Azure Ubuntu VM ({publicHost})
+            </label>
           </div>
+        </div>
 
-          <div className="field">
-            <label htmlFor="buildCommand">Build Command</label>
-            <input
-              id="buildCommand"
-              type="text"
-              required
-              value={buildCommand}
-              onChange={(e) => setBuildCommand(e.target.value)}
-            />
+        <div className="field">
+          <label>Basic Security Rules (UFW Firewall Ports)</label>
+          <div className="checkbox-group">
+            <label>
+              <input
+                type="checkbox"
+                checked={allowHttp}
+                onChange={(e) => setAllowHttp(e.target.checked)}
+              />
+              Allow HTTP (Port 80)
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={allowHttps}
+                onChange={(e) => setAllowHttps(e.target.checked)}
+              />
+              Allow HTTPS (Port 443)
+            </label>
           </div>
-
-          <div className="field">
-            <label>CI/CD Pipeline Provider (Fixed)</label>
-            <div className="cicd-locked-card" title="CI/CD provider is fixed to Azure DevOps Pipelines">
-              <div className="cicd-locked-left">
-                <input type="radio" name="cicd" value="azure" checked readOnly disabled />
-                <div>
-                  <div className="dest-title">Azure DevOps Pipelines</div>
-                  <div className="dest-sub">
-                    {health?.cicd?.organization || 'rsagamer092'} / {health?.cicd?.project || 'hybrid-cloud-project'}
-                  </div>
-                </div>
-              </div>
-              <span className="lock-tag">Selected (Locked)</span>
-            </div>
+          <div className="note">
+            {fwStatus?.configured
+              ? `Current VM UFW Status -> HTTP (80): ${fwStatus.httpAllowed ? 'Allowed' : 'Blocked'} | HTTPS (443): ${fwStatus.httpsAllowed ? 'Allowed' : 'Blocked'}`
+              : 'SSH (Port 22) remains enabled for deployment.'}
           </div>
-
-          <div className="field">
-            <label>2. Deployment Destination</label>
-            <div className="dest-grid">
-              <button
-                type="button"
-                className={`dest-option ${destination === 'private' ? 'active' : ''}`}
-                onClick={() => setDestination('private')}
-              >
-                <div className="dest-title">Private Cloud</div>
-                <div className="dest-sub">VirtualBox Ubuntu VM ({privateHost})</div>
-              </button>
-              <button
-                type="button"
-                className={`dest-option ${destination === 'public' ? 'active' : ''}`}
-                onClick={() => setDestination('public')}
-              >
-                <div className="dest-title">Public Cloud</div>
-                <div className="dest-sub">Azure Ubuntu VM ({publicHost})</div>
-              </button>
-            </div>
+          <div style={{ marginTop: '8px' }}>
+            <button type="button" onClick={handleApplyFirewall} disabled={fwBusy}>
+              {fwBusy ? 'Applying Rules...' : 'Apply Port Rules to VM'}
+            </button>
           </div>
+        </div>
 
-          <div className="field">
-            <label>3. Basic Security Rules (UFW Port Selection)</label>
-            <div className="security-box">
-              <label className="toggle-row">
-                <span>Allow HTTP Traffic (Port 80)</span>
-                <input
-                  type="checkbox"
-                  checked={allowHttp}
-                  onChange={(e) => setAllowHttp(e.target.checked)}
-                />
-              </label>
-              <label className="toggle-row">
-                <span>Allow HTTPS Traffic (Port 443)</span>
-                <input
-                  type="checkbox"
-                  checked={allowHttps}
-                  onChange={(e) => setAllowHttps(e.target.checked)}
-                />
-              </label>
-              <div className="fw-footer">
-                <span className="hint">
-                  {fwStatus?.configured
-                    ? `Live VM UFW → HTTP (80): ${fwStatus.httpAllowed ? 'Allowed' : 'Blocked'} | HTTPS (443): ${fwStatus.httpsAllowed ? 'Allowed' : 'Blocked'}`
-                    : 'SSH (Port 22) remains enabled for automated deployment.'}
-                </span>
-                <button
-                  type="button"
-                  className="btn-secondary"
-                  onClick={handleApplyFirewall}
-                  disabled={fwBusy}
-                >
-                  {fwBusy ? 'Applying...' : 'Apply Rules to VM'}
-                </button>
-              </div>
-            </div>
-          </div>
+        <button
+          type="submit"
+          className="btn-primary"
+          disabled={submitting || activeDeployment?.status === 'deployment_in_progress'}
+        >
+          {activeDeployment?.status === 'deployment_in_progress'
+            ? 'Deploying...'
+            : 'Deploy Application'}
+        </button>
+      </form>
 
-          <button
-            type="submit"
-            className="btn-deploy"
-            disabled={submitting || activeDeployment?.status === 'deployment_in_progress'}
-          >
-            {activeDeployment?.status === 'deployment_in_progress'
-              ? 'Deploying...'
-              : 'Deploy Application'}
-          </button>
-        </form>
-
-        {/* Right: Live Status, Settings Summary & Deployed URL */}
-        <div className="card">
+      {activeDeployment && (
+        <div className="box">
           <h2>Deployment Status &amp; Result</h2>
+          <p>
+            <strong>Status:</strong> {activeDeployment.status} — {activeDeployment.message}
+          </p>
 
-          {!activeDeployment ? (
-            <p className="hint">
-              Fill in your React GitHub repository, choose Private or Public Cloud, and click{' '}
-              <strong>Deploy Application</strong> to start.
-            </p>
-          ) : (
-            <>
-              <div>
-                <span className={`status-pill ${activeDeployment.status}`}>
-                  {activeDeployment.status.replaceAll('_', ' ').toUpperCase()}
-                </span>
-              </div>
-
-              <p>{activeDeployment.message}</p>
-
-              {activeDeployment.appUrl && (
-                <div className="result-url-box">
-                  <span>Deployed Application URL (accessible on network):</span>
-                  <a href={activeDeployment.appUrl} target="_blank" rel="noreferrer">
-                    {activeDeployment.appUrl}
-                  </a>
-                </div>
-              )}
-
-              <div className="summary-list">
-                <div>
-                  <span>CI/CD Pipeline</span>
-                  <strong>{activeDeployment.cicdProvider}</strong>
-                </div>
-                <div>
-                  <span>Destination</span>
-                  <strong>
-                    {activeDeployment.destination === 'private'
-                      ? 'Private Cloud (VirtualBox VM)'
-                      : 'Public Cloud (Azure VM)'}
-                  </strong>
-                </div>
-                <div>
-                  <span>Repository</span>
-                  <strong>{activeDeployment.repoUrl}</strong>
-                </div>
-                <div>
-                  <span>Branch</span>
-                  <strong>{activeDeployment.branch}</strong>
-                </div>
-                <div>
-                  <span>Build Command</span>
-                  <strong>{activeDeployment.buildCommand}</strong>
-                </div>
-                <div>
-                  <span>Firewall Rules</span>
-                  <strong>
-                    HTTP (80): {activeDeployment.securityRules.allowHttp ? 'Allow' : 'Deny'} | HTTPS (443):{' '}
-                    {activeDeployment.securityRules.allowHttps ? 'Allow' : 'Deny'}
-                  </strong>
-                </div>
-                {activeDeployment.pipelineRunUrl && (
-                  <div>
-                    <span>Azure DevOps</span>
-                    <a href={activeDeployment.pipelineRunUrl} target="_blank" rel="noreferrer">
-                      View Pipeline
-                    </a>
-                  </div>
-                )}
-              </div>
-
-              <div className="logs-box">
-                {activeDeployment.logs.map((line, idx) => (
-                  <div key={idx}>{line}</div>
-                ))}
-              </div>
-            </>
+          {activeDeployment.appUrl && (
+            <div className="success-box">
+              <strong>Deployed Application URL: </strong>
+              <a href={activeDeployment.appUrl} target="_blank" rel="noreferrer">
+                {activeDeployment.appUrl}
+              </a>
+            </div>
           )}
-        </div>
-      </div>
 
-      {/* Bottom: Deployment History */}
-      <div className="card">
+          <div>
+            <strong>Selected Settings:</strong>
+            <ul>
+              <li>CI/CD Pipeline: {activeDeployment.cicdProvider}</li>
+              <li>Destination: {activeDeployment.destination === 'private' ? 'Private Cloud (VirtualBox VM)' : 'Public Cloud (Azure VM)'}</li>
+              <li>Repository: {activeDeployment.repoUrl} ({activeDeployment.branch})</li>
+              <li>Build Command: {activeDeployment.buildCommand}</li>
+              <li>
+                Security Rules: HTTP (80) = {activeDeployment.securityRules.allowHttp ? 'Allow' : 'Deny'}, HTTPS (443) = {activeDeployment.securityRules.allowHttps ? 'Allow' : 'Deny'}
+              </li>
+              {activeDeployment.pipelineRunUrl && (
+                <li>
+                  Azure Pipeline:{' '}
+                  <a href={activeDeployment.pipelineRunUrl} target="_blank" rel="noreferrer">
+                    View Pipeline Run
+                  </a>
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="logs-box">
+            {activeDeployment.logs.map((line, idx) => (
+              <div key={idx}>{line}</div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="box">
         <h2>Recent Deployments</h2>
         {history.length === 0 ? (
-          <p className="hint">No deployments yet in this session.</p>
+          <p className="note">No deployments yet in this session.</p>
         ) : (
           <table>
             <thead>
@@ -384,16 +331,14 @@ export default function App() {
                   <td>{item.id}</td>
                   <td>{item.destination === 'private' ? 'Private (VirtualBox)' : 'Public (Azure VM)'}</td>
                   <td>{item.repoUrl}</td>
-                  <td>
-                    <span className={`status-pill ${item.status}`}>{item.status}</span>
-                  </td>
+                  <td>{item.status}</td>
                   <td>
                     {item.appUrl ? (
                       <a href={item.appUrl} target="_blank" rel="noreferrer">
                         {item.appUrl}
                       </a>
                     ) : (
-                      '—'
+                      '-'
                     )}
                   </td>
                 </tr>
