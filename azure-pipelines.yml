@@ -1,0 +1,32 @@
+trigger:
+  branches:
+    include:
+      - main
+
+parameters:
+  - name: repoUrl
+    type: string
+    default: 'https://github.com/facebook/create-react-app.git'
+  - name: branch
+    type: string
+    default: 'main'
+  - name: destination
+    type: string
+    default: 'private'
+
+pool:
+  vmImage: 'ubuntu-latest'
+
+steps:
+  - task: NodeTool@0
+    inputs:
+      versionSpec: '20.x'
+    displayName: 'Install Node.js 20'
+
+  - script: |
+      echo "Azure DevOps CI/CD Pipeline for Hybrid Cloud Deployment Manager"
+      echo "Target Destination: ${{ parameters.destination }}"
+      echo "Target Repo: ${{ parameters.repoUrl }} (${{ parameters.branch }})"
+      cd backend && npm ci && node --check server.js
+      cd ../frontend && npm ci && npm run build
+    displayName: 'Validate Backend and Build Frontend Dashboard'
