@@ -102,6 +102,27 @@ async function triggerAzurePipeline({ repoUrl, branch, destination }) {
 }
 
 /**
+ * Builds bash commands to enforce basic UFW rules for HTTP (80) and HTTPS (443),
+ * while always keeping SSH (22) open.
+ */
+function buildUfwCommands(allowHttp, allowHttps) {
+  return [
+    'sudo ufw allow 22/tcp >/dev/null 2>&1 || true',
+    'sudo ufw delete allow 80/tcp >/dev/null 2>&1 || true',
+    'sudo ufw delete deny 80/tcp >/dev/null 2>&1 || true',
+    allowHttp
+      ? 'sudo ufw allow 80/tcp >/dev/null 2>&1 || true'
+      : 'sudo ufw deny 80/tcp >/dev/null 2>&1 || true',
+    'sudo ufw delete allow 443/tcp >/dev/null 2>&1 || true',
+    'sudo ufw delete deny 443/tcp >/dev/null 2>&1 || true',
+    allowHttps
+      ? 'sudo ufw allow 443/tcp >/dev/null 2>&1 || true'
+      : 'sudo ufw deny 443/tcp >/dev/null 2>&1 || true',
+    'sudo ufw --force enable >/dev/null 2>&1 || true',
+  ];
+}
+
+/**
  * Escapes single quotes for safe embedding inside single-quoted bash strings.
  */
 function shQuote(value) {
@@ -164,15 +185,7 @@ async function deployToVm({ repoUrl, branch, buildCommand, startCommand, destina
     'sudo rm -f /etc/nginx/sites-enabled/default',
     'sudo nginx -t',
     'sudo systemctl restart nginx',
-    // Basic security rules (UFW): always keep SSH 22 open, toggle HTTP 80 and HTTPS 443
-    'sudo ufw allow 22/tcp >/dev/null 2>&1 || true',
-    allowHttp
-      ? 'sudo ufw allow 80/tcp >/dev/null 2>&1 || true'
-      : 'sudo ufw delete allow 80/tcp >/dev/null 2>&1 || true',
-    allowHttps
-      ? 'sudo ufw allow 443/tcp >/dev/null 2>&1 || true'
-      : 'sudo ufw delete allow 443/tcp >/dev/null 2>&1 || true',
-    'sudo ufw --force enable >/dev/null 2>&1 || true',
+    ...buildUfwCommands(allowHttp, allowHttps),
     // Verify Nginx is serving the deployed app (and not the default Nginx welcome page)
     'HTTP_CODE=$(curl -s -o /tmp/verify_app.html -w "%{http_code}" http://127.0.0.1:80)',
     'echo "VERIFY_HTTP_CODE=$HTTP_CODE"',
@@ -222,8 +235,66 @@ async function getVmFirewallStatus(destination) {
   };
 }
 
+/**
+ * Applies HTTP (80) and HTTPS (443) UFW rules live on the selected VM.
+ */
+async function applyVmFirewallRules(destination, { allowHttp, allowHttps }) {
+  const target = getTargetConfig(destination);
+  if (!target.host || !target.user) {
+    throw new Error(`${target.label} is not configured in backend/.env`);
+  }
+
+  const script = [
+    ...buildUfwCommands(Boolean(allowHttp), Boolean(allowHttps)),
+    'sudo ufw status',
+  ].join('\n');
+
+  const { stdout } = await runSshCommand(target, `bash -lc ${shQuote(script)}`, 15000);
+  return {
+    destination,
+    configured: true,
+    raw: stdout,
+    httpAllowed: /\b80(\/tcp)?\s+ALLOW/i.test(stdout),
+    httpsAllowed: /\b443(\/tcp)?\s+ALLOW/i.test(stdout),
+  };
+}
+
+/**
+ * Stops Nginx and cleans up deployed app files on a VM when the backend shuts down.
+ */
+async function cleanupVm(destination) {
+  const target = getTargetConfig(destination);
+  if (!target.host || !target.user) return;
+
+  const cleanupScript = [
+    'sudo systemctl stop nginx >/dev/null 2>&1 || true',
+    'sudo rm -rf /var/www/hybrid-cloud-app /etc/nginx/sites-enabled/hybrid-cloud-app "$HOME/hybrid-app-src"',
+  ].join('\n');
+
+  await runSshCommand(target, `bash -lc ${shQuote(cleanupScript)}`, 10000);
+}
+
+/**
+ * Cleans up all configured VMs on server shutdown.
+ */
+async function cleanupAllVms() {
+  const destinations = ['private', 'public'];
+  await Promise.allSettled(
+    destinations.map(async (dest) => {
+      try {
+        await cleanupVm(dest);
+        console.log(`[Cleanup] Stopped Nginx and cleaned deployed files on ${dest} VM.`);
+      } catch (err) {
+        console.log(`[Cleanup] Skipped ${dest} VM (${err.message}).`);
+      }
+    })
+  );
+}
+
 module.exports = {
   getTargetConfig,
   deployToVm,
   getVmFirewallStatus,
+  applyVmFirewallRules,
+  cleanupAllVms,
 };

@@ -2,7 +2,13 @@ require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
 const crypto = require('crypto');
-const { deployToVm, getTargetConfig, getVmFirewallStatus } = require('./deployer');
+const {
+  deployToVm,
+  getTargetConfig,
+  getVmFirewallStatus,
+  applyVmFirewallRules,
+  cleanupAllVms,
+} = require('./deployer');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -36,6 +42,23 @@ app.get('/api/firewall/status', async (req, res) => {
   try {
     const status = await getVmFirewallStatus(destination);
     res.json({ destination, ...status });
+  } catch (err) {
+    res.status(500).json({
+      destination,
+      configured: false,
+      error: err.message,
+    });
+  }
+});
+
+app.post('/api/firewall/apply', async (req, res) => {
+  const destination = req.body?.destination === 'public' ? 'public' : 'private';
+  const allowHttp = Boolean(req.body?.allowHttp);
+  const allowHttps = Boolean(req.body?.allowHttps);
+
+  try {
+    const status = await applyVmFirewallRules(destination, { allowHttp, allowHttps });
+    res.json(status);
   } catch (err) {
     res.status(500).json({
       destination,
@@ -134,6 +157,20 @@ app.post('/api/deployments', (req, res) => {
   return res.status(202).json(record);
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`Hybrid Cloud Backend running on http://localhost:${PORT}`);
 });
+
+let shuttingDown = false;
+async function handleShutdown(signal) {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`\nReceived ${signal}. Cleaning up VMs before stopping...`);
+  server.close();
+  await cleanupAllVms();
+  process.exit(0);
+}
+
+process.on('SIGINT', () => handleShutdown('SIGINT'));
+process.on('SIGTERM', () => handleShutdown('SIGTERM'));
+process.on('SIGBREAK', () => handleShutdown('SIGBREAK'));

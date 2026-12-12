@@ -212,6 +212,72 @@ body {
   cursor: not-allowed;
 }
 
+.cicd-locked-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(56, 189, 248, 0.08);
+  border: 2px solid var(--accent);
+  border-radius: 10px;
+  padding: 12px 14px;
+  opacity: 0.92;
+  cursor: not-allowed;
+}
+
+.cicd-locked-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.cicd-locked-left input[type='radio'] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+  cursor: not-allowed;
+}
+
+.lock-tag {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--accent);
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.fw-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--card-border);
+}
+
+.btn-secondary {
+  background: #1e293b;
+  color: var(--accent);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  border-radius: 6px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .status-pill {
   display: inline-block;
   padding: 4px 10px;

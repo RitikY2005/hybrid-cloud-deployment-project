@@ -10,6 +10,8 @@ export default function App() {
   const [allowHttp, setAllowHttp] = useState(true);
   const [allowHttps, setAllowHttps] = useState(false);
 
+  const [fwStatus, setFwStatus] = useState(null);
+  const [fwBusy, setFwBusy] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
   const [activeDeployment, setActiveDeployment] = useState(null);
@@ -31,6 +33,43 @@ export default function App() {
   useEffect(() => {
     fetchHealthAndHistory();
   }, []);
+
+  const fetchFirewallStatus = async (dest) => {
+    try {
+      const res = await fetch(`/api/firewall/status?destination=${dest}`);
+      if (res.ok) {
+        const data = await res.json();
+        setFwStatus(data);
+        if (typeof data.httpAllowed === 'boolean') setAllowHttp(data.httpAllowed);
+        if (typeof data.httpsAllowed === 'boolean') setAllowHttps(data.httpsAllowed);
+      }
+    } catch {
+      setFwStatus(null);
+    }
+  };
+
+  useEffect(() => {
+    fetchFirewallStatus(destination);
+  }, [destination]);
+
+  const handleApplyFirewall = async () => {
+    setFwBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/firewall/apply', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destination, allowHttp, allowHttps }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Failed to apply firewall rules');
+      setFwStatus(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setFwBusy(false);
+    }
+  };
 
   // Poll active deployment status until deployed or failed
   useEffect(() => {
@@ -158,6 +197,22 @@ export default function App() {
           </div>
 
           <div className="field">
+            <label>CI/CD Pipeline Provider (Fixed)</label>
+            <div className="cicd-locked-card" title="CI/CD provider is fixed to Azure DevOps Pipelines">
+              <div className="cicd-locked-left">
+                <input type="radio" name="cicd" value="azure" checked readOnly disabled />
+                <div>
+                  <div className="dest-title">Azure DevOps Pipelines</div>
+                  <div className="dest-sub">
+                    {health?.cicd?.organization || 'rsagamer092'} / {health?.cicd?.project || 'hybrid-cloud-project'}
+                  </div>
+                </div>
+              </div>
+              <span className="lock-tag">Selected (Locked)</span>
+            </div>
+          </div>
+
+          <div className="field">
             <label>2. Deployment Destination</label>
             <div className="dest-grid">
               <button
@@ -180,7 +235,7 @@ export default function App() {
           </div>
 
           <div className="field">
-            <label>3. Basic Security Rules (UFW Firewall)</label>
+            <label>3. Basic Security Rules (UFW Port Selection)</label>
             <div className="security-box">
               <label className="toggle-row">
                 <span>Allow HTTP Traffic (Port 80)</span>
@@ -198,7 +253,21 @@ export default function App() {
                   onChange={(e) => setAllowHttps(e.target.checked)}
                 />
               </label>
-              <span className="hint">SSH (Port 22) remains enabled for automated deployment.</span>
+              <div className="fw-footer">
+                <span className="hint">
+                  {fwStatus?.configured
+                    ? `Live VM UFW → HTTP (80): ${fwStatus.httpAllowed ? 'Allowed' : 'Blocked'} | HTTPS (443): ${fwStatus.httpsAllowed ? 'Allowed' : 'Blocked'}`
+                    : 'SSH (Port 22) remains enabled for automated deployment.'}
+                </span>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={handleApplyFirewall}
+                  disabled={fwBusy}
+                >
+                  {fwBusy ? 'Applying...' : 'Apply Rules to VM'}
+                </button>
+              </div>
             </div>
           </div>
 
